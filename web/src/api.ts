@@ -62,7 +62,11 @@ export type Drill = {
   path: { code: string; name: string }[];
   childLevel: 'county' | 'town' | 'station' | null;
   children: AreaRow[];
+  /** 與上屆比較（有設定比較對象時才有）。 */
+  compare?: Compare | null;
 };
+export type CompareArea = { shares: Record<string, number>; leader: string | null; valid: number };
+export type Compare = { id: number; name: string; date: string; area: CompareArea | null; children: Record<string, CompareArea> };
 export type User = { id: number; username: string; display_name: string; role: 'admin' | 'reporter' };
 
 export const NATION = '00000';

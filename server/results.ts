@@ -450,6 +450,55 @@ export function electionIsPublic(ctx: Ctx, electionId: number): boolean {
   return getAgg(ctx, electionId).election.status !== 'draft';
 }
 
+// ---------- 與上屆比較 ----------
+
+/** 比較政黨用的名稱：無黨籍合併、「臺／台」視為相同。 */
+export const partyKey = (party: string): string =>
+  !party.trim() || /無黨籍|未經政黨推薦|^無$/.test(party.trim()) ? '無黨籍' : party.trim().replace(/臺/g, '台');
+
+/** 各政黨得票率（0–1）。 */
+function partyShares(candidates: Candidate[], t: Totals): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!t.valid) return out;
+  for (const c of candidates) {
+    const k = partyKey(c.party);
+    out[k] = (out[k] ?? 0) + (t.votes[c.id] ?? 0) / t.valid;
+  }
+  return out;
+}
+
+const leaderParty = (candidates: Candidate[], t: Totals): string | null => {
+  const lead = candidates.find((c) => c.id === t.leaderId);
+  return lead ? partyKey(lead.party) : null;
+};
+
+type CompareArea = { shares: Record<string, number>; leader: string | null; valid: number };
+export type Compare = { id: number; name: string; date: string; area: CompareArea | null; children: Record<string, CompareArea> };
+
+/** 上一屆同一地區（縣市或鄉鎮市區）的政黨得票率；沒有設定比較對象或找不到時回傳 null。 */
+function compareFor(ctx: Ctx, election: Election, areaCode: string, childCodes: string[]): Compare | null {
+  if (!election.compare_id) return null;
+  let base: ElectionAgg;
+  try {
+    base = getAgg(ctx, election.compare_id);
+  } catch {
+    return null;
+  }
+  const county = areaCode.slice(0, 5);
+  const a = base.contests.find((c) => c.contest.area_code === county);
+  if (!a) return null;
+  const at = (code: string): CompareArea | null => {
+    const t = code.length === 5 ? a.byCounty.get(code) : a.byTown.get(code);
+    return t ? { shares: partyShares(a.candidates, t), leader: leaderParty(a.candidates, t), valid: t.valid } : null;
+  };
+  const children: Record<string, CompareArea> = {};
+  for (const code of childCodes) {
+    const c = at(code);
+    if (c) children[code] = c;
+  }
+  return { id: base.election.id, name: base.election.name, date: base.election.date, area: at(areaCode), children };
+}
+
 /** 下鑽資料的 JSON；同一版本、同一地區只算一次（開票時大家常看的是同幾個縣市）。 */
 export function drillJson(ctx: Ctx, electionId: number, contestId: number, areaCode: string, allowDraft = false): string {
   const agg = getAgg(ctx, electionId);
@@ -496,6 +545,7 @@ export function drill(ctx: Ctx, electionId: number, contestId: number, areaCode:
       path: [...nationPath, { code: area.code, name: area.name }],
       childLevel: children.length ? 'town' : null,
       children,
+      compare: compareFor(ctx, agg.election, area.code, children.map((c) => c.code)),
     };
   }
   if (area?.level === 'town' && a.byTown.has(area.code)) {

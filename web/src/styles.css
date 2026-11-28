@@ -403,3 +403,23 @@ details.help-box > *:not(summary) { margin-top: 8px; }
   .council-list li { grid-template-columns: 1.6em 10px minmax(0, 1fr) auto 4.8em 3.4em; }
   .council-party { display: none; }
 }
+
+/* ---------- 分析：強弱區、與上屆比較 ---------- */
+.sw-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr)); gap: 12px; }
+.sw-card { border: 1px solid var(--border); border-top: 4px solid var(--c); border-radius: 10px; padding: 10px 12px; display: grid; gap: 4px; }
+.sw-head { display: flex; align-items: center; gap: 8px; }
+.sw-head .small { margin-left: auto; }
+.sw-label { font-size: 12px; font-weight: 650; color: var(--muted); margin-top: 4px; }
+.sw-list { display: grid; gap: 2px; padding: 0; margin: 0; list-style: none; }
+.sw-list li { display: grid; grid-template-columns: minmax(0, 1fr) auto 4em; gap: 8px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.sw-list b { font-family: 'Vote Digits', system-ui, sans-serif; }
+.sw-diff, .cmp-table .is-up, .cmp-table .is-down { font-family: 'Vote Digits', system-ui, sans-serif; text-align: right; }
+.is-up { color: #1a7f37; }
+.is-down { color: #c8102e; }
+.cmp-table th, .cmp-table td { white-space: nowrap; text-align: left; }
+.cmp-table .num { text-align: right; }
+.cmp-bar { display: inline-block; vertical-align: middle; width: 60px; height: 8px; margin-right: 8px; border-radius: 4px; background: linear-gradient(90deg, var(--c) var(--w), var(--surface-2) var(--w)); }
+.cmp-sub { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; font-size: 15px; font-weight: 650; margin: 14px 0 6px; }
+.cmp-table tr.is-flip th, .cmp-table tr.is-flip td { background: color-mix(in srgb, #ffd54a 22%, transparent); }
+.cmp-flip { margin-left: 6px; }
+.table-wrap { overflow-x: auto; }

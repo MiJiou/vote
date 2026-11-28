@@ -2,7 +2,7 @@ import { Suspense, lazy, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { NATION, api, useLive, useStreamStatus } from './api';
-import type { AreaRow, Cand, ContestSummary, Drill, ElectionInfo, Summary, Totals } from './api';
+import type { AreaRow, Cand, Compare, ContestSummary, Drill, ElectionInfo, Summary, Totals } from './api';
 import { dateLabel, num, pct, time } from './format';
 import { TaiwanMap } from './components/TaiwanMap';
 import {
@@ -508,6 +508,178 @@ function CouncilCard({ election, contest, final }: { election: ElectionInfo; con
   );
 }
 
+// ---------- 分析：候選人強弱區、與上屆比較 ----------
+
+const share = (t: Totals, id: number) => (t.valid ? (t.votes[id] ?? 0) / t.valid : 0);
+const pp = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1)}`;
+
+/** 前幾名候選人各自得票率最高與最低的幾個區（只算已有票數的區）。 */
+function StrongWeak({ candidates, area, rows }: { candidates: Cand[]; area: AreaRow; rows: AreaRow[] }) {
+  const counted = rows.filter((r) => r.totals.valid > 0);
+  if (counted.length < 2 || !area.totals.valid) return null;
+  const top = ranked(candidates, area.totals).slice(0, 3);
+  const n = Math.min(3, Math.floor(counted.length / 2));
+  return (
+    <section className="card block">
+      <h2 className="block-title">
+        候選人強弱區
+        <span className="block-side">依各區得票率；{counted.length} / {rows.length} 區已有票數</span>
+      </h2>
+      <div className="sw-grid">
+        {top.map((c) => {
+          const order = [...counted].sort((a, b) => share(b.totals, c.id) - share(a.totals, c.id));
+          const all = share(area.totals, c.id);
+          const item = (r: AreaRow) => (
+            <li key={r.code}>
+              <span>{r.name}</span>
+              <b>{pct(r.totals.votes[c.id] ?? 0, r.totals.valid, 1)}</b>
+              <span className={`sw-diff ${share(r.totals, c.id) >= all ? 'is-up' : 'is-down'}`}>{pp(share(r.totals, c.id) - all)}</span>
+            </li>
+          );
+          return (
+            <div key={c.id} className="sw-card" style={{ ['--c' as string]: c.color }}>
+              <div className="sw-head">
+                <Swatch color={c.color} />
+                <strong>{c.name}</strong>
+                <span className="muted small">全區 {pct(area.totals.votes[c.id] ?? 0, area.totals.valid, 1)}</span>
+              </div>
+              <p className="sw-label">最強</p>
+              <ol className="sw-list">{order.slice(0, n).map(item)}</ol>
+              <p className="sw-label">最弱</p>
+              <ol className="sw-list">{order.slice(-n).reverse().map(item)}</ol>
+            </div>
+          );
+        })}
+      </div>
+      <p className="muted small">右邊的數字是該區得票率比全縣市高（＋）或低（−）幾個百分點。開票初期票數少，強弱區可能還會變動。</p>
+    </section>
+  );
+}
+
+const keyOf = (party: string) => (!party.trim() || /無黨籍|未經政黨推薦|^無$/.test(party.trim()) ? '無黨籍' : party.trim().replace(/臺/g, '台'));
+
+function sharesOf(candidates: Cand[], t: Totals): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!t.valid) return out;
+  for (const c of candidates) out[keyOf(c.party)] = (out[keyOf(c.party)] ?? 0) + (t.votes[c.id] ?? 0) / t.valid;
+  return out;
+}
+
+const PARTY_COLOR: Record<string, string> = { 民主進步黨: '#1B9431', 中國國民黨: '#2A66D6', 台灣民眾黨: '#12A3B5', 無黨籍: '#8A8983' };
+const SHORT: Record<string, string> = { 民主進步黨: '民進黨', 中國國民黨: '國民黨', 台灣民眾黨: '民眾黨', 時代力量: '時力' };
+const shortParty = (k: string) => SHORT[k] ?? k;
+
+/** 與上屆比較：整體政黨得票率增減，以及各區領先政黨是否翻轉、主要政黨增減。 */
+function CompareSection({ compare, candidates, area, rows }: { compare: Compare; candidates: Cand[]; area: AreaRow; rows: AreaRow[] }) {
+  const now = sharesOf(candidates, area.totals);
+  const before = compare.area?.shares ?? {};
+  const year = compare.date.slice(0, 4);
+  const colorOf = (k: string) => PARTY_COLOR[k] ?? candidates.find((c) => keyOf(c.party) === k)?.color ?? '#8A8983';
+  const parties = [...new Set([...Object.keys(now), ...Object.keys(before)])].sort((a, b) => Math.max(now[b] ?? 0, before[b] ?? 0) - Math.max(now[a] ?? 0, before[a] ?? 0));
+  // 各區表格看兩個主要政黨（以今年得票率排序）
+  const main = parties.filter((k) => k !== '無黨籍').slice(0, 2);
+  const leaderNow = (t: Totals) => {
+    const c = candidates.find((k) => k.id === t.leaderId);
+    return c ? keyOf(c.party) : null;
+  };
+  const counted = rows.filter((r) => r.totals.valid > 0 && compare.children[r.code]);
+  const flipped = counted.filter((r) => leaderNow(r.totals) && compare.children[r.code]?.leader && leaderNow(r.totals) !== compare.children[r.code].leader);
+  if (!area.totals.valid) {
+    return (
+      <section className="card block">
+        <h2 className="block-title">與 {year} 上屆比較</h2>
+        <p className="muted">開出票數後就會顯示政黨得票率的增減。</p>
+      </section>
+    );
+  }
+  return (
+    <section className="card block">
+      <h2 className="block-title">
+        與 {year} 上屆比較
+        <span className="block-side">政黨得票率（百分點）</span>
+      </h2>
+      <table className="table cmp-table">
+        <thead>
+          <tr>
+            <th scope="col">政黨</th>
+            <th scope="col" className="num">{year}</th>
+            <th scope="col" className="num">今年</th>
+            <th scope="col" className="num">增減</th>
+          </tr>
+        </thead>
+        <tbody>
+          {parties.map((k) => {
+            const d = (now[k] ?? 0) - (before[k] ?? 0);
+            return (
+              <tr key={k}>
+                <th scope="row">
+                  <Swatch color={colorOf(k)} /> {k}
+                </th>
+                <td className="num">{before[k] !== undefined ? `${((before[k] ?? 0) * 100).toFixed(1)}%` : '—'}</td>
+                <td className="num">{now[k] !== undefined ? `${((now[k] ?? 0) * 100).toFixed(1)}%` : '—'}</td>
+                <td className={`num ${d >= 0 ? 'is-up' : 'is-down'}`}>
+                  <span className="cmp-bar" style={{ ['--w' as string]: `${Math.min(100, Math.abs(d) * 400)}%`, ['--c' as string]: colorOf(k) }} />
+                  {pp(d)}
+                </td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      {counted.length > 0 && (
+        <>
+          <h3 className="cmp-sub">
+            各區變化
+            <span className="muted small">
+              {flipped.length ? `${flipped.length} 區領先政黨與上屆不同` : '各區領先政黨都與上屆相同'}（{counted.length} 區已有票數）
+            </span>
+          </h3>
+          <div className="table-wrap">
+            <table className="table cmp-table">
+              <thead>
+                <tr>
+                  <th scope="col">鄉鎮市區</th>
+                  <th scope="col">{year} 領先</th>
+                  <th scope="col">今年領先</th>
+                  {main.map((k) => (
+                    <th key={k} scope="col" className="num">{shortParty(k)}增減</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {counted.map((r) => {
+                  const prev = compare.children[r.code];
+                  const lead = leaderNow(r.totals);
+                  const cur = sharesOf(candidates, r.totals);
+                  return (
+                    <tr key={r.code} className={lead && prev.leader && lead !== prev.leader ? 'is-flip' : ''}>
+                      <th scope="row">{r.name}</th>
+                      <td>{prev.leader ? <><Swatch color={colorOf(prev.leader)} /> {shortParty(prev.leader)}</> : '—'}</td>
+                      <td>
+                        {lead ? <><Swatch color={colorOf(lead)} /> {shortParty(lead)}</> : '—'}
+                        {lead && prev.leader && lead !== prev.leader && <span className="tag tag-lead cmp-flip">翻轉</span>}
+                      </td>
+                      {main.map((k) => {
+                        const d = (cur[k] ?? 0) - (prev.shares[k] ?? 0);
+                        return (
+                          <td key={k} className={`num ${d >= 0 ? 'is-up' : 'is-down'}`}>
+                            {pp(d)}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </>
+      )}
+      <p className="muted small">以各候選人推薦之政黨合計；無黨籍候選人合併計算。開票初期只開出部分投開票所，增減可能還會變動。</p>
+    </section>
+  );
+}
+
 // ---------- 下鑽頁：縣市／鄉鎮市區 ----------
 
 function AreaPage() {
@@ -584,6 +756,8 @@ function AreaPage() {
           </section>
         </div>
       )}
+      {childLevel === 'town' && <StrongWeak candidates={contest.candidates} area={area} rows={children} />}
+      {data.compare && <CompareSection compare={data.compare} candidates={contest.candidates} area={area} rows={children} />}
     </Shell>
   );
 }

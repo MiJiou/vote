@@ -23,6 +23,8 @@ export type Election = {
   auto_live_at: string;
   /** 全部選舉區開完（投開票所全數開出）後，自動改為開票完成。 */
   auto_final: number;
+  /** 拿來比較的上一屆選舉（elections.id）；0 表示不比較。 */
+  compare_id: number;
   created_at: string;
 };
 

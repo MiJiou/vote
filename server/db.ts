@@ -185,6 +185,11 @@ function migrate(db: DB): void {
     addColumn(db, 'contests', 'cec_page', "TEXT NOT NULL DEFAULT ''");
     db.exec('PRAGMA user_version = 5');
   }
+  if (version < 6) {
+    // 與上屆比較：指定另一場選舉（例如 2022 年縣市長選舉），下鑽頁會算出各區政黨得票率的增減。
+    addColumn(db, 'elections', 'compare_id', 'INTEGER NOT NULL DEFAULT 0');
+    db.exec('PRAGMA user_version = 6');
+  }
 }
 
 const depth = new WeakMap<DB, number>();
